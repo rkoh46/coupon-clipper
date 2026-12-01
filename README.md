@@ -6,7 +6,7 @@ Mariano's, Pick 'n Save, Metro Market, Baker's, City Market).
 
 ## Install
 
-Download `Coupon-Clipper.dmg` from the [latest release](https://github.com/rkoh46/kroger-cli-aio/releases/latest),
+Download `Coupon-Clipper.dmg` from the [latest release](https://github.com/rkoh46/coupon-clipper/releases/latest),
 open it and drag **Coupon Clipper** to Applications. It runs on macOS 14 or later.
 
 The app isn't notarized. The first time you open it, macOS will say it can't check the app: open
