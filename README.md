@@ -1,244 +1,60 @@
-# kroger-aio
+# Coupon Clipper
 
-Kroger **all-in-one** CLI: clip **all** digital coupons (not just the first
-150), check what's new, and track your account — modernized for 2026.
+A native macOS app that clips your Kroger digital coupons in one click. It works on kroger.com and the
+Kroger family of stores (Ralphs, Fred Meyer, Fry's, King Soopers, Smith's, Dillons, QFC, Food 4 Less,
+Mariano's, Pick 'n Save, Metro Market, Baker's, City Market).
 
-**Platform support:**
-- 🟢 **macOS** — supported; developed and tested here
-- 🟡 **Linux** — supported (no platform-specific code; untested)
-- 🟡 **Windows** — supported (untested — if the bundled Chromium gets
-  blocked, set `KROGER_BROWSER_CHANNEL=chrome` to drive your installed Chrome)
+## Install
 
-> A modern fork of
-> [Shmakov/kroger-cli](https://github.com/Shmakov/kroger-cli) by
-> **Nikolay Shmakov** — all original credit where it's due. Thanks, Nik.
+Download `Coupon-Clipper.dmg` from the [latest release](https://github.com/rkoh46/kroger-cli-aio/releases/latest),
+open it and drag **Coupon Clipper** to Applications. It runs on macOS 14 or later.
 
-## Mac app: Coupon Clipper
+The app isn't notarized. The first time you open it, macOS will say it can't check the app: open
+System Settings > Privacy & Security and click **Open Anyway**.
 
-A native macOS app (SwiftUI, macOS 14 or later) that does the whole job in one click: open it, check
-your store, press **Clip Coupons**. No Python, uv or Playwright. It is written in Swift and uses
-Apple's WebKit, so there is nothing else to install.
+## Use
 
-- **Sign in once** on the store's own sign-in page, inside the app. The app never sees your password.
-  WebKit keeps the session, so later launches go straight to your card.
-- **Your card at a glance:** how many coupons are on it, your savings, and room left under your limit
-  (239 by default, change it in Settings). It also lists coupons not on your card yet, by department.
-- **One click** clips the highest-value coupons that fit, or only one department's. A receipt lists
-  what was added.
-- Works with Kroger and every brand site in the store menu (Ralphs, Fred Meyer, Fry's, King
-  Soopers, ...).
-- Shares `~/.kroger-aio/` (the clipped-coupon ledger and last run) with the CLI, so both stay in step.
+1. Pick your store from the menu at the top left.
+2. Click **Sign In** and sign in on the store's own page inside the app. The app never sees your
+   password. Your session stays on your Mac only, so later launches go straight to your card.
+3. Click **Clip Coupons**.
 
-Build and install (needs Xcode and `brew install xcodegen`):
+The window shows how many coupons are on your card, your savings, and room left under your limit.
+Below that, it lists the coupons not on your card yet, by department. Pick one or more departments to
+clip only those. The highest-value coupons are clipped first, and a receipt lists what was added.
+**View on ralphs.com** (or your store) opens your coupons page on the store's website, so you can
+check it yourself.
+
+**The card limit.** Kroger allows about 250 coupons on a card. The app stops at 239 by default, which
+leaves room for coupons you clip yourself in the store app. Change it in Settings (⌘,). Old coupons
+expire every week and make room again.
+
+## How it works
+
+Kroger's firewall blocks plain scripts, so the app loads the store's coupons page in Apple's WebKit,
+like Safari. It copies the request headers the page itself uses (store, location), then calls the
+same internal coupon API the page does, from inside the page:
+
+- `GET /atlas/v1/savings-coupons/v2/coupons` lists every coupon. v1 was retired on 2026-12-01.
+- `POST /atlas/v1/savings-coupons/v1/clip-unclip` with `action=CLIP&couponId=…` clips one.
+
+The app takes the list address from the page's own request, so it follows Kroger if the address
+moves again.
+
+## Build
+
+Needs Xcode and XcodeGen (`brew install xcodegen`):
 
 ```bash
 mac/build.sh Release --install
 ```
 
 `CLIPPER_SAMPLE=ready|clipping|done|signedout|failed` fills the window with sample data for
-screenshots without contacting any store.
+screenshots without contacting any store. `CLIPPER_DEBUG_LOG=<file>` writes the coupon requests the
+site makes (method, address and header names only) to that file, which helps when Kroger changes
+something.
 
-## In action
+## Credit
 
-The interactive menu, a live `status`, and an idempotent `clip` run
-(card at its 239 target — nothing new this run):
-
-| `kroger-aio menu` | `kroger-aio status` |
-|---|---|
-| ![interactive menu](docs/menu.png) | ![status](docs/status.png) |
-
-| `kroger-aio clip` (at the target cap) |
-|---|
-| ![clip at target cap](docs/clip.png) |
-
-## What changed vs. the original
-
-| | original | this |
-|---|---|---|
-| Python | 3.8, `requirements.txt` | 3.13+/3.14, PEP 621 `pyproject.toml` + `uv` |
-| Browser | `pyppeteer` (2019, EOL) | **Playwright** (bundled Chromium, headed — Kroger's WAF blocks headless) |
-| Login | password typed every run | **login once**, persistent session — daily runs are password-free |
-| Coupons | first 150 by relevance, button-clicked | **API-driven**: paginates Kroger's own coupon API, clips everything that fits the card, **idempotent** + per-category |
-| OS | Windows executable builds | **macOS tested**; Linux + Windows supported (untested) |
-| Output | human only | `--json` on every command + exit codes for automation |
-| Config | `config.ini` plaintext in repo dir | state in `~/.kroger-aio/` (gitignored); password typed only into the browser's own field |
-
-## Requirements
-
-- Any OS with a **GUI session** (a visible Chromium window is required —
-  see "How it runs" below): macOS (tested), Linux / Windows (supported,
-  untested)
-- [uv](https://docs.astral.sh/uv/) (`brew install uv` on macOS;
-  `curl -LsSf https://astral.sh/uv/install.sh | sh` on Linux;
-  `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"` on Windows)
-- Playwright Chromium (installed automatically by `install.sh`)
-
-## How it works (important)
-
-Two layers, both needed:
-
-1. **A visible Chromium window.** Kroger's edge firewall (Akamai) resets
-   connections from headless/automated browser fingerprints, so `kroger-aio`
-   drives a headed Chromium against a persistent profile. Direct HTTP requests
-   from plain Python also get reset — but requests made *from the page*
-   (in-page `fetch`) pass, which is what the engine uses.
-2. **The internal coupon API.** The 2026 site exposes
-   `GET/POST /atlas/v1/savings-coupons/v1/...` with pagination, category
-   filters, and the exact clip/unclip action the page itself uses. The engine
-   replays the page's own request headers (captured once per run) and clips
-   via the API — fast, uncapped by rendering, and verifiable. No button
-   clicking.
-
-You sign in **once** (`kroger-aio login`); the session cookies persist in
-`~/.kroger-aio/browser-profile/`, so every later run is password-free. The
-password is only ever used by `login` and never written to disk by this tool.
-
-### The card capacity limit
-
-Kroger caps the number of digital coupons per loyalty card (249–250,
-observed). When the card is full, the server rejects new clips with
-`422 TooManyCouponsOnCard`; `kroger-aio clip` then stops cleanly and reports
-how many remain available. Options:
-
-- wait — old coupons expire every week and free space (re-run `clip`);
-- `kroger-aio clip --free-space` — bring the card down to the target and
-  value-swap this tool's own lowest-value clips for higher-value new ones
-  (it never touches coupons you clipped yourself manually, per the ledger);
-- `kroger-aio clip --category "Meat & Seafood"` — only clip one department.
-
-### The target cap (default 239)
-
-`clip` stops at **239** by default — deliberately *before* the server's ~250
-cap. This keeps a buffer so runs never end in a wall of 422 rejections at the
-hard limit (and stays clear of the "maximum number of offers" state the
-website complains about). The headroom is filled by the next run, so nothing
-is left on the table — space frees as coupons expire weekly. Override with
-`--target 245` or `KROGER_TARGET=245`.
-
-## Setup
-
-```bash
-./install.sh
-```
-
-Then sign in once. A visible Chromium window opens with your email pre-filled
-(if you set `KROGER_EMAIL` in your env or it was captured on a prior run):
-
-```bash
-uv run kroger-aio login
-```
-
-**Type your Kroger password into the password field in that window.** That
-browser field is the secure prompt — the password goes straight to Kroger and
-never passes through this program, the shell, env, or disk. The window
-submits automatically once the field has text, and closes when done. If a
-CAPTCHA or 2FA appears, solve it in the window.
-
-The session (cookies) persists in `~/.kroger-aio/browser-profile/`, so every
-later run is password-free.
-
-## Usage
-
-```bash
-uv run kroger-aio clip         # clip new coupons up to the target (239)
-uv run kroger-aio clip --category Produce      # one department only
-uv run kroger-aio clip --free-space            # trim to target + value-swap in better deals
-uv run kroger-aio clip --target 245            # override the stop cap
-uv run kroger-aio status       # card totals + unclipped by department
-uv run kroger-aio points       # rewards balance
-uv run kroger-aio profile      # account info
-uv run kroger-aio purchases    # purchases page summary
-uv run kroger-aio survey --date 2026-10-06 --time 14:30 --entry-id 12345-67890-12-3456-78-90
-uv run kroger-aio menu         # interactive numbered menu (like the original)
-uv run kroger-aio discover     # dump the live API response (tuning)
-```
-
-Every command accepts `--json` (machine output) and `--domain`
-(`ralphs.com`, `dillons.com`, `kingsoopers.com`, …).
-
-**Exit codes:** `0` ok · `2` session expired (run `login`) · `3` failure.
-
-### Interactive menu
-
-`kroger-aio menu` brings back the original CLI's numbered prompt:
-
-```
-1 - Display account info        3 - Purchases Summary
-2 - Clip all digital coupons    4 - Points Balance
-5 - Complete Kroger's Survey    8 - Re-Enter username/password
-9 - Exit
-```
-
-### The receipt survey (50 fuel points)
-
-The 2020 survey host (`krogerstoresfeedback.com`) is dead. In 2026 Kroger
-runs the survey on **Qualtrics** at `kroger.com/feedback`. `kroger-aio
-survey` drives it for you: it fills the receipt's Entry ID (or store phone),
-visit date/time, answers every question screen, and submits — worth **50 fuel
-points, once per 7 days**. You'll need a recent receipt's **Entry ID** (shown
-on the receipt) and visit date/time. `--manual` stops at the final screen so
-you can finish by hand.
-
-![the 2026 Qualtrics survey — first screen](docs/survey.png)
-
-```bash
-# with the receipt's Entry ID
-uv run kroger-aio survey --date 2026-10-06 --time 14:30 \
-    --entry-id 12345-67890-12-3456-78-90
-# or via the store-phone path (no Entry ID)
-uv run kroger-aio survey --date 2026-10-06 --time 14:30 --phone 3105551234
-```
-
-## Windows .exe build
-
-To build a standalone Windows executable for distribution:
-
-```bash
-# On a Windows machine with Python 3.11+ installed
-uv sync
-uv add --dev pyinstaller
-uv run pyinstaller kroger-aio.spec --clean --noconfirm
-```
-
-This produces `dist/kroger-aio.exe` (standalone) and `dist/kroger-aio-win/`
-(directory bundle with all dependencies).
-
-To install the Playwright Chromium browser on Windows (required for the first
-run), either:
-
-- Run `kroger-aio install-browser` from the command line, or
-- Use option `7` in the interactive menu, or
-- Run `python -m playwright install chromium` directly
-
-The bundled executable works out-of-the-box — no Python or Playwright
-installation needed. The Playwright browser installs automatically on the
-first run via the `install-browser` command.
-
-For more details, see [README-WINDOWS.md](README-WINDOWS.md).
-
-## Security
-
-- The password is only used by `login`; everyday runs use the stored browser
-  session (cookies in `~/.kroger-aio/browser-profile/`, gitignored).
-- `~/.kroger-aio/`, `.env`, `config.ini`, and `credentials*` are gitignored.
-- **Never commit** `~/.kroger-aio`. A secret scan is run before every push.
-
-## If Kroger changes something
-
-If `clip`/`status` start failing, run:
-
-```bash
-uv run kroger-aio discover
-```
-
-It dumps the live coupon-API response to `~/.kroger-aio/discover.json`.
-Compare the field names against `src/kroger_aio/coupons.py` (endpoints,
-`filter.*` params, `addedToCard`, clip action codes) and update accordingly.
-
-## License & credit
-
-Original project by **Nikolay Shmakov** —
-[github.com/Shmakov/kroger-cli](https://github.com/Shmakov/kroger-cli).
-This is an independent modernized fork (fresh history); it keeps the original
-author's credit for the design and the idea, and the original repo remains the
-canonical upstream to diff against.
+This began as a fork of [Shmakov/kroger-cli](https://github.com/Shmakov/kroger-cli) by Nikolay
+Shmakov (MIT). Thanks, Nik. Not affiliated with The Kroger Co.
