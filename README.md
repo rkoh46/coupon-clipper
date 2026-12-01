@@ -9,9 +9,34 @@ Kroger **all-in-one** CLI: clip **all** digital coupons (not just the first
 - 🟡 **Windows** — supported (untested — if the bundled Chromium gets
   blocked, set `KROGER_BROWSER_CHANNEL=chrome` to drive your installed Chrome)
 
-> A modern, Hermes-ready fork of
+> A modern fork of
 > [Shmakov/kroger-cli](https://github.com/Shmakov/kroger-cli) by
 > **Nikolay Shmakov** — all original credit where it's due. Thanks, Nik.
+
+## Mac app: Coupon Clipper
+
+A native macOS app (SwiftUI, macOS 14 or later) that does the whole job in one click: open it, check
+your store, press **Clip Coupons**. No Python, uv or Playwright. It is written in Swift and uses
+Apple's WebKit, so there is nothing else to install.
+
+- **Sign in once** on the store's own sign-in page, inside the app. The app never sees your password.
+  WebKit keeps the session, so later launches go straight to your card.
+- **Your card at a glance:** how many coupons are on it, your savings, and room left under your limit
+  (239 by default, change it in Settings). It also lists coupons not on your card yet, by department.
+- **One click** clips the highest-value coupons that fit, or only one department's. A receipt lists
+  what was added.
+- Works with Kroger and every brand site in the store menu (Ralphs, Fred Meyer, Fry's, King
+  Soopers, ...).
+- Shares `~/.kroger-aio/` (the clipped-coupon ledger and last run) with the CLI, so both stay in step.
+
+Build and install (needs Xcode and `brew install xcodegen`):
+
+```bash
+mac/build.sh Release --install
+```
+
+`CLIPPER_SAMPLE=ready|clipping|done|signedout|failed` fills the window with sample data for
+screenshots without contacting any store.
 
 ## In action
 
@@ -190,20 +215,6 @@ installation needed. The Playwright browser installs automatically on the
 first run via the `install-browser` command.
 
 For more details, see [README-WINDOWS.md](README-WINDOWS.md).
-
-## Hermes integration
-
-This tool is designed to be driven by a Hermes agent:
-
-- A **skill** (`kroger-coupons`) teaches any Hermes session to run it and
-  interpret the exit codes.
-- A **cron job** runs `clip --json` on a schedule; when nothing new is
-  clipped it stays silent, and it pings you only when new coupons are clipped
-  or the session needs a re-login. (Runs need a GUI session for the visible
-  window — fine when the desktop is awake and logged in; the skill handles
-  the "machine asleep / window unavailable" case by deferring and notifying.)
-
-Just ask: *"Hey, check my Kroger coupons"* — or let the schedule handle it.
 
 ## Security
 
