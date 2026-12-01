@@ -21,7 +21,8 @@ final class ClipperModel: ObservableObject {
 
     @Published var phase: Phase = .loading("Opening the store")
     @Published var card = CardSnapshot()
-    @Published var department: String? = nil
+    /// Departments to clip from; empty means all of them.
+    @Published var departments: Set<String> = []
     @Published var target: Int {
         didSet { UserDefaults.standard.set(target, forKey: "target") }
     }
@@ -62,13 +63,13 @@ final class ClipperModel: ObservableObject {
     // MARK: What the window derives
 
     var pool: [Coupon] {
-        let list = department.map { d in card.available.filter { $0.categories.contains(d) } } ?? card.available
+        let list = departments.isEmpty ? card.available : card.available.filter { !departments.isDisjoint(with: $0.categories) }
         return list.sorted(by: CouponEngine.order)
     }
     var onCard: Int { card.onCard.count }
     var room: Int { max(0, target - onCard) }
     var willClip: Int { min(room, pool.count) }
-    var clippedValue: Double { clipped.reduce(0) { $0 + $1.coupon.value } }
+    var clippedValue: Double { clipped.reduce(0) { $0 + $1.coupon.dollars } }
     var isBusy: Bool {
         if case .loading = phase { return true }
         return phase == .clipping
@@ -86,10 +87,19 @@ final class ClipperModel: ObservableObject {
         phase = .loading("Opening \(store.name)")
         do {
             try await engine.prepare()
+            if let out = ProcessInfo.processInfo.environment["CLIPPER_DEBUG_LOG"] {
+                try? await Task.sleep(for: .seconds(8))
+                var text = await web.requestLog()
+                if let file = ProcessInfo.processInfo.environment["CLIPPER_DEBUG_EVAL"],
+                   let js = try? String(contentsOfFile: file, encoding: .utf8) {
+                    text = await web.debugEval(js)
+                }
+                try? text.write(toFile: out, atomically: true, encoding: .utf8)
+            }
             phase = .loading("Reading your card")
             card = try await engine.snapshot()
             updatedAt = Date()
-            if let d = department, !card.departments.contains(where: { $0.name == d }) { department = nil }
+            departments.formIntersection(card.departments.map(\.name))
             phase = .ready
         } catch is CancellationError {
         } catch ClipError.notSignedIn {
@@ -97,6 +107,13 @@ final class ClipperModel: ObservableObject {
         } catch {
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// Opens the store's own coupons page in the app (where you are signed in) to double-check.
+    func showStorePage() {
+        task?.cancel()
+        web.load(store.couponsURL)
+        showingStorePage = true
     }
 
     func signIn() {

@@ -1,7 +1,7 @@
 import Foundation
 
-/// The files in ~/.kroger-aio that the CLI also reads and writes, so the app and `kroger-aio` agree on
-/// which coupons this tool clipped (it never unclips coupons you clipped by hand) and on the last run.
+/// The app's records in ~/.kroger-aio (the folder the old kroger-aio CLI used, kept so its history
+/// carries over): which coupons this app clipped, and the last run.
 enum SharedState {
     static let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".kroger-aio")
     static let ledgerURL = dir.appendingPathComponent("clipped_coupons.json")

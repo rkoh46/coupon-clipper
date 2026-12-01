@@ -100,6 +100,11 @@ final class WebSession: NSObject, WKNavigationDelegate {
             .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: String] } ?? [:]
     }
 
+    /// The coupon-list path the site's own page used (e.g. /atlas/v1/savings-coupons/v2/coupons).
+    func listPath() async -> String? {
+        (try? await webView.evaluateJavaScript("window.__ccListPath || ''")) as? String
+    }
+
     func get(_ path: String, headers: [String: String], attempts: Int = 3) async throws -> Response {
         var last = Response(status: 0, body: "")
         for _ in 0..<attempts {
@@ -137,6 +142,19 @@ final class WebSession: NSObject, WKNavigationDelegate {
         return Response(status: (dict["status"] as? NSNumber)?.intValue ?? 0, body: dict["body"] as? String ?? "")
     }
 
+    /// The coupon-related requests the site itself made (method, URL, header names only).
+    func requestLog() async -> String {
+        ((try? await webView.evaluateJavaScript("JSON.stringify(window.__ccLog || [], null, 1)")) as? String) ?? "[]"
+    }
+
+    /// Developer aid: runs an async JS body in the page with the captured headers as `h`; returns its JSON.
+    func debugEval(_ body: String) async -> String {
+        let h = await atlasHeaders()
+        let r = try? await webView.callAsyncJavaScript("const out = await (async () => { \(body) })(); return JSON.stringify(out, null, 1);",
+                                                     arguments: ["h": h], in: nil, contentWorld: .page)
+        return r as? String ?? "eval failed"
+    }
+
     // MARK: Account
 
     /// Signs out of the store on this Mac by removing its cookies and site data.
@@ -152,30 +170,40 @@ final class WebSession: NSObject, WKNavigationDelegate {
     (() => {
       if (window.__ccHooked) return; window.__ccHooked = true;
       window.__ccAtlas = window.__ccAtlas || {};
-      const keep = (url, method, headers) => {
+      window.__ccLog = window.__ccLog || [];
+      const keep = (url, method, headers, body) => {
         try {
+          const su = String(url);
+          if (/atlas|coupon|clip/i.test(su) && window.__ccLog.length < 80) {
+            const names = [];
+            if (headers instanceof Headers) headers.forEach((v, k) => names.push(k));
+            else if (Array.isArray(headers)) headers.forEach(([k]) => names.push(k));
+            else if (headers) names.push(...Object.keys(headers));
+            window.__ccLog.push({m: String(method || 'GET'), u: su.slice(0, 300), h: names, b: body ? String(body).slice(0, 200) : null});
+          }
           if (Object.keys(window.__ccAtlas).length) return;
-          if (!String(url).includes('savings-coupons') || String(method || 'GET').toUpperCase() !== 'GET') return;
+          if (!/savings-coupons\\/v\\d+\\/coupons(\\?|$)/.test(su) || String(method || 'GET').toUpperCase() !== 'GET') return;
+          try { window.__ccListPath = new URL(su, location.href).pathname; } catch (e) {}
           const out = {};
-          const add = (k, v) => { if (String(k).toLowerCase().startsWith('x-')) out[String(k).toLowerCase()] = String(v); };
+          const add = (k, v) => { const l = String(k).toLowerCase(); if (l.startsWith('x-') || l === 'user-time-zone') out[l] = String(v); };
           if (headers instanceof Headers) headers.forEach((v, k) => add(k, v));
           else if (Array.isArray(headers)) headers.forEach(([k, v]) => add(k, v));
           else if (headers) Object.entries(headers).forEach(([k, v]) => add(k, v));
-          if (Object.keys(out).length) window.__ccAtlas = out;
+          if (Object.keys(out).some(k => k.startsWith('x-'))) window.__ccAtlas = out;
         } catch (e) {}
       };
       const of = window.fetch;
       window.fetch = function (input, init) {
         try {
           const req = input instanceof Request ? input : null;
-          keep(req ? req.url : input, (init && init.method) || (req && req.method), (init && init.headers) || (req && req.headers));
+          keep(req ? req.url : input, (init && init.method) || (req && req.method), (init && init.headers) || (req && req.headers), init && init.body);
         } catch (e) {}
         return of.apply(this, arguments);
       };
       const oo = XMLHttpRequest.prototype.open, os = XMLHttpRequest.prototype.setRequestHeader, osend = XMLHttpRequest.prototype.send;
       XMLHttpRequest.prototype.open = function (m, u) { this.__cc = {m, u, h: {}}; return oo.apply(this, arguments); };
       XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (this.__cc) this.__cc.h[k] = v; return os.apply(this, arguments); };
-      XMLHttpRequest.prototype.send = function () { if (this.__cc) keep(this.__cc.u, this.__cc.m, this.__cc.h); return osend.apply(this, arguments); };
+      XMLHttpRequest.prototype.send = function (b) { if (this.__cc) keep(this.__cc.u, this.__cc.m, this.__cc.h, b); return osend.apply(this, arguments); };
     })();
     """
 

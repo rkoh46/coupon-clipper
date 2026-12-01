@@ -8,13 +8,26 @@ struct Coupon: Identifiable, Hashable {
     let categories: [String]
     let onCard: Bool
     let isPoints: Bool
+    let isPercent: Bool
     let endDate: String?
+
+    /// What the receipt shows in the amount column.
+    var amount: String {
+        if isPoints { return "points" }
+        if isPercent { return "\(Int(value))% off" }
+        return value.formatted(.currency(code: "USD"))
+    }
+    /// Dollar value for totals; percent-off coupons have no fixed dollar value.
+    var dollars: Double { isPoints || isPercent ? 0 : value }
 
     init?(_ j: [String: Any]) {
         guard let raw = j["id"] else { return nil }
         id = "\(raw)"
-        title = (j["title"] as? String ?? j["shortDescription"] as? String ?? id)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // v2's "title" is often only the price ("$2.49"); the short description names the product.
+        let short = (j["shortDescription"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = (j["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        title = short.count > t.count ? short : (t.isEmpty ? id : t)
+        isPercent = t.contains("%") || short.hasPrefix("Save") && short.contains("%")
         value = (j["value"] as? NSNumber)?.doubleValue ?? 0
         categories = j["categories"] as? [String] ?? []
         onCard = j["addedToCard"] as? Bool ?? false
@@ -72,10 +85,13 @@ enum ClipError: LocalizedError {
 final class CouponEngine {
     static let cardCap = 250
     static let base = "/atlas/v1/savings-coupons/v1"
-    private let active = "filter.status=active"
+    private let active = "filter.status=unclipped&filter.status=active"  // v2: "active" alone is only what is on the card
 
     let web: WebSession
     private var headers: [String: String] = [:]
+    /// Kroger retired v1 of the list (410 "This endpoint has been deprecated", 2026-12-01); clipping is still v1.
+    private var listPath = "/atlas/v1/savings-coupons/v2/coupons"
+
 
     init(web: WebSession) { self.web = web }
 
@@ -88,6 +104,8 @@ final class CouponEngine {
         }
         headers = await web.atlasHeaders()
         if headers.isEmpty { throw ClipError.noHeaders }
+        if headers["user-time-zone"] == nil { headers["user-time-zone"] = TimeZone.current.identifier }
+        if let p = await web.listPath(), p.hasPrefix("/atlas/"), p.hasSuffix("/coupons") { listPath = p }
     }
 
     /// Every active coupon, paginated. `addedToCard` on each coupon is the truth; the server's
@@ -98,15 +116,16 @@ final class CouponEngine {
         var offset = 0
         let size = 100
         while true {
-            let r = try await web.get("\(Self.base)/coupons?\(active)&page.size=\(size)&page.offset=\(offset)", headers: headers)
+            let r = try await web.get("\(listPath)?projections=coupons.compact&\(active)&page.size=\(size)&page.offset=\(offset)", headers: headers)
             guard r.status == 200, let j = r.json else {
-                if r.status == 401 || r.status == 403 && offset == 0 { throw ClipError.notSignedIn }
+                if (r.status == 401 || r.status == 403) && offset == 0 { throw ClipError.notSignedIn }
                 throw ClipError.api(r.status, r.body)
             }
             if j["meta"] != nil { totals = CardTotals(meta: j) }
             let batch = Self.batch(j).compactMap(Coupon.init)
             all += batch
-            if batch.count < size { break }
+            let more = (((j["meta"] as? [String: Any])?["coupons"] as? [String: Any])?["page"] as? [String: Any])?["hasMore"] as? Bool
+            if batch.isEmpty || more == false || (more == nil && batch.count < size) { break }
             offset += size
             try await Task.sleep(for: .milliseconds(250))
         }
@@ -137,6 +156,6 @@ final class CouponEngine {
 
     static func order(_ a: Coupon, _ b: Coupon) -> Bool {
         if a.isPoints != b.isPoints { return a.isPoints }
-        return a.value > b.value
+        return a.dollars > b.dollars
     }
 }

@@ -15,6 +15,7 @@ struct CouponClipperApp: App {
                 }
         }
         .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 520, height: 680)
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -26,7 +27,7 @@ struct CouponClipperApp: App {
                     .keyboardShortcut("r")
                     .disabled(model.isBusy)
                 Divider()
-                Button("Show Store Page") { model.showingStorePage = true }
+                Button("View Coupons on \(model.store.domain)") { model.showStorePage() }
                 Button("Sign Out of \(model.store.name)") { model.signOut() }
                     .disabled(model.isBusy)
             }

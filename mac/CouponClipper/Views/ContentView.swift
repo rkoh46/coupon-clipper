@@ -28,23 +28,25 @@ struct ContentView: View {
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Picker("Store", selection: $model.store) {
-                    ForEach(Store.all) { Text($0.name).tag($0) }
+                Menu {
+                    Picker("Store", selection: $model.store) {
+                        ForEach(Store.all) { Text($0.name).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    Label(model.store.name, systemImage: "storefront")
+                        .labelStyle(.titleAndIcon)
                 }
-                .pickerStyle(.menu)
+                .menuIndicator(.visible)
                 .fixedSize()
                 .disabled(model.isBusy)
-                .help("Which store's website to use")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button { model.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .disabled(model.isBusy)
-                    .help("Read your card again")
+                .help("Choose the store whose website Coupon Clipper uses")
             }
         }
         .navigationTitle("Coupon Clipper")
         .sheet(isPresented: $model.showingSignIn) { WebSheet(title: "Sign in to \(model.store.name)") { model.showingSignIn = false; model.refresh() } }
-        .sheet(isPresented: $model.showingStorePage) { WebSheet(title: model.store.domain) { model.showingStorePage = false } }
+        .sheet(isPresented: $model.showingStorePage) { WebSheet(title: "Your coupons on \(model.store.domain)") { model.showingStorePage = false; model.refresh() } }
     }
 }
 
@@ -167,7 +169,7 @@ struct Departments: View {
                 }
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.08)))
-                Text("Highest value first. Choose a department to clip only that one.")
+                Text("Highest value first. Choose one or more departments to clip only those.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -175,9 +177,13 @@ struct Departments: View {
     }
 
     private func row(_ value: String?, _ label: String, _ count: Int) -> some View {
-        let selected = model.department == value
+        let selected = value.map { model.departments.contains($0) } ?? model.departments.isEmpty
         return Button {
-            model.department = value
+            if let v = value {
+                if model.departments.contains(v) { model.departments.remove(v) } else { model.departments.insert(v) }
+            } else {
+                model.departments = []
+            }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark")
@@ -216,7 +222,7 @@ struct ProgressPanel: View {
                 VStack(spacing: 0) {
                     ForEach(model.clipped.reversed()) { item in
                         ReceiptLine(title: item.coupon.title,
-                                    amount: item.coupon.isPoints ? "points" : item.coupon.value.formatted(.currency(code: "USD")))
+                                    amount: item.coupon.amount)
                     }
                 }
                 .padding(.top, 16)
@@ -250,7 +256,7 @@ struct ReceiptView: View {
                     VStack(spacing: 0) {
                         ForEach(model.clipped) { item in
                             ReceiptLine(title: item.coupon.title,
-                                        amount: item.coupon.isPoints ? "points" : item.coupon.value.formatted(.currency(code: "USD")))
+                                        amount: item.coupon.amount)
                         }
                         Divider().padding(.vertical, 8)
                         ReceiptLine(title: "Up to", amount: model.clippedValue.formatted(.currency(code: "USD")), strong: true)
@@ -348,7 +354,7 @@ struct FailedView: View {
                 .frame(maxWidth: 360)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
-                Button("Show Store Page") { model.showingStorePage = true }
+                Button("Show Store Page") { model.showStorePage() }
                 Button("Try Again") { model.refresh() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
@@ -369,10 +375,25 @@ struct BottomBar: View {
             Divider()
             HStack(spacing: 12) {
                 Text(status).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                if !model.isBusy && model.phase != .signedOut {
+                    Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help("Read your card again (⌘R)")
+                        .accessibilityLabel("Refresh")
+                }
+                if model.phase == .ready || model.phase == .done || model.phase == .signedOut {
+                    Text("·").foregroundStyle(.tertiary)
+                    Button("View on \(model.store.domain)") { model.showStorePage() }
+                        .buttonStyle(.link)
+                        .font(.callout)
+                        .help("Open your coupons page on the store's website to double-check")
+                }
                 Spacer()
                 switch model.phase {
                 case .ready:
                     Button(buttonTitle) { model.clipAll() }
+                        .fixedSize()
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .keyboardShortcut(.defaultAction)
@@ -399,8 +420,7 @@ struct BottomBar: View {
     private var buttonTitle: String {
         let n = model.willClip
         if n == 0 { return model.room == 0 ? "Card Full" : "Nothing to Clip" }
-        let scope = model.department.map { " in \($0)" } ?? ""
-        return "Clip \(n) Coupon\(n == 1 ? "" : "s")\(scope)"
+        return "Clip \(n) Coupon\(n == 1 ? "" : "s")"
     }
 
     private var status: String {
