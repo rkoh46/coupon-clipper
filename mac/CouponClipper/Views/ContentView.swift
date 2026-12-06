@@ -7,14 +7,15 @@ struct ContentView: View {
         VStack(spacing: 0) {
             Group {
                 switch model.phase {
-                case .loading(let what): LoadingView(text: what)
-                case .signedOut: SignedOutView()
-                case .failed(let why): FailedView(message: why)
-                case .ready, .clipping: CardView()
-                case .done: ReceiptView()
+                case .loading(let what): LoadingView(text: what).transition(.opacity)
+                case .signedOut: SignedOutView().transition(.glassPart)
+                case .failed(let why): FailedView(message: why).transition(.glassPart)
+                case .ready, .clipping: CardView().transition(.glassPart)
+                case .done: ReceiptView().transition(.glassPart)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(LiquidGlass.travel, value: model.screen)
             BottomBar()
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -61,9 +62,9 @@ struct CardView: View {
             VStack(alignment: .leading, spacing: 24) {
                 CardPanel()
                 if model.phase == .clipping {
-                    ProgressPanel()
+                    ProgressPanel().transition(.glassPart)
                 } else {
-                    Departments()
+                    Departments().transition(.glassPart)
                 }
             }
             .padding(24)
@@ -109,7 +110,8 @@ struct CardPanel: View {
         .padding(20)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.08)))
-        .animation(.easeOut(duration: 0.18), value: model.onCard)
+        .animation(LiquidGlass.travel, value: model.onCard)
+        .animation(LiquidGlass.travel, value: model.willClip)
     }
 
     private var roomText: String {
@@ -190,6 +192,8 @@ struct Departments: View {
                     .font(.callout.weight(.medium))
                     .foregroundStyle(Color.accentColor)
                     .opacity(selected ? 1 : 0)
+                    .scaleEffect(selected ? 1 : 0.4)
+                    .animation(LiquidGlass.press, value: selected)
                     .frame(width: 16)
                 Text(label)
                 Spacer()
@@ -223,9 +227,11 @@ struct ProgressPanel: View {
                     ForEach(model.clipped.reversed()) { item in
                         ReceiptLine(title: item.coupon.title,
                                     amount: item.coupon.amount)
+                            .transition(.glassPart)
                     }
                 }
                 .padding(.top, 16)
+                .animation(LiquidGlass.push, value: model.clipped.count)
             }
         }
     }
@@ -236,6 +242,7 @@ struct ProgressPanel: View {
 /// After a run: what went on the card, like the bottom of a till receipt.
 struct ReceiptView: View {
     @EnvironmentObject var model: ClipperModel
+    @State private var noteShown = false
 
     var body: some View {
         ScrollView {
@@ -247,10 +254,15 @@ struct ReceiptView: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                if let note = model.runNote {
+                if let note = model.runNote, noteShown {
+                    // A notice over the page: small, on glass, rising into place once the receipt is up.
                     Label(note, systemImage: "info.circle")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .transition(.glassRise)
                 }
                 if !model.clipped.isEmpty {
                     VStack(spacing: 0) {
@@ -268,6 +280,10 @@ struct ReceiptView: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(250))
+            withAnimation(LiquidGlass.rise) { noteShown = true }
         }
     }
 }
@@ -331,7 +347,7 @@ struct SignedOutView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button("Sign In") { model.signIn() }
-                .buttonStyle(.borderedProminent)
+                .glassButtonStyle(prominent: true)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
         }
@@ -355,8 +371,9 @@ struct FailedView: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 Button("Show Store Page") { model.showStorePage() }
+                    .glassButtonStyle()
                 Button("Try Again") { model.refresh() }
-                    .buttonStyle(.borderedProminent)
+                    .glassButtonStyle(prominent: true)
                     .keyboardShortcut(.defaultAction)
             }
             .controlSize(.large)
@@ -373,54 +390,32 @@ struct BottomBar: View {
     var body: some View {
         VStack(spacing: 0) {
             Divider()
-            HStack(spacing: 12) {
-                Text(status).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 8) {
+                Text(status).font(.callout).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
                 if !model.isBusy && model.phase != .signedOut {
-                    Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
+                    Button { model.refresh() } label: { GlassIconLabel(systemImage: "arrow.clockwise") }
+                        .buttonStyle(GlassPressStyle(swell: 1.08))
                         .help("Read your card again (⌘R)")
                         .accessibilityLabel("Refresh")
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
                 if model.phase == .ready || model.phase == .done || model.phase == .signedOut {
-                    Text("·").foregroundStyle(.tertiary)
                     Button("View on \(model.store.domain)") { model.showStorePage() }
                         .buttonStyle(.link)
                         .font(.callout)
                         .help("Open your coupons page on the store's website to double-check")
+                        .padding(.leading, 4)
                 }
-                Spacer()
-                switch model.phase {
-                case .ready:
-                    Button(buttonTitle) { model.clipAll() }
-                        .fixedSize()
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(model.willClip == 0)
-                case .clipping:
-                    Button("Stop") { model.stop() }
-                        .controlSize(.large)
-                        .keyboardShortcut(.cancelAction)
-                case .done:
-                    Button("Done") { model.finish() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .keyboardShortcut(.defaultAction)
-                default:
-                    EmptyView()
+                Spacer(minLength: 12)
+                if model.phase == .ready || model.phase == .clipping || model.phase == .done {
+                    ClipAction()
                 }
             }
             .padding(.horizontal, 24)
             .frame(height: 64)
+            .animation(LiquidGlass.travel, value: model.screen)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private var buttonTitle: String {
-        let n = model.willClip
-        if n == 0 { return model.room == 0 ? "Card Full" : "Nothing to Clip" }
-        return "Clip \(n) Coupon\(n == 1 ? "" : "s")"
     }
 
     private var status: String {
@@ -439,6 +434,84 @@ struct BottomBar: View {
     }
 }
 
+/// The screen's one main action. It is one glass capsule that keeps its place through the whole run:
+/// "Clip 55 Coupons", then "Clipping…" with a spinner (Stop rises beside it), then "Clipped" with a tick,
+/// settling to "Done".
+struct ClipAction: View {
+    @EnvironmentObject var model: ClipperModel
+    @State private var justClipped = false
+    /// In a window in the background the accent leaves the glass, as with any default button on the Mac.
+    @Environment(\.controlActiveState) private var active
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if model.phase == .clipping {
+                Button { model.stop() } label: {
+                    Text("Stop")
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .glass(Capsule(), interactive: true)
+                }
+                .buttonStyle(GlassPressStyle())
+                .keyboardShortcut(.cancelAction)
+                .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
+            }
+            Button(action: run) {
+                HStack(spacing: 6) {
+                    if model.phase == .clipping {
+                        ProgressView().controlSize(.small).colorScheme(active == .inactive ? colorScheme : .dark)
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    }
+                    if model.phase == .done && justClipped {
+                        Image(systemName: "checkmark").fontWeight(.semibold)
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    }
+                    Text(title).contentTransition(.interpolate)
+                }
+                .fontWeight(.medium)
+                .foregroundStyle(active == .inactive ? Color.primary : .white)
+                .monospacedDigit()
+                .padding(.horizontal, 18)
+                .frame(height: 32)
+                .glass(Capsule(), tint: Color.accentColor.opacity(0.9), interactive: model.phase != .clipping)
+            }
+            .buttonStyle(GlassPressStyle())
+            .keyboardShortcut(.defaultAction)
+            .disabled(model.phase == .ready && model.willClip == 0)
+            .allowsHitTesting(model.phase != .clipping)
+            .fixedSize()
+        }
+        .animation(LiquidGlass.travel, value: model.phase)
+        .animation(LiquidGlass.travel, value: justClipped)
+        .task(id: model.phase) {
+            guard model.phase == .done, !model.clipped.isEmpty else { justClipped = false; return }
+            justClipped = true
+            try? await Task.sleep(for: .seconds(1.6))
+            justClipped = false
+        }
+    }
+
+    private func run() {
+        switch model.phase {
+        case .ready: model.clipAll()
+        case .done: model.finish()
+        default: break
+        }
+    }
+
+    private var title: String {
+        switch model.phase {
+        case .clipping: return "Clipping…"
+        case .done: return justClipped ? "Clipped" : "Done"
+        default:
+            let n = model.willClip
+            if n == 0 { return model.room == 0 ? "Card Full" : "Nothing to Clip" }
+            return "Clip \(n) Coupon\(n == 1 ? "" : "s")"
+        }
+    }
+}
+
 // MARK: - Sign-in / store page sheet
 
 struct WebSheet: View {
@@ -451,7 +524,9 @@ struct WebSheet: View {
             HStack {
                 Text(title).font(.headline)
                 Spacer()
-                Button("Done", action: close).keyboardShortcut(.cancelAction)
+                Button("Done", action: close)
+                    .glassButtonStyle()
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 16)
             .frame(height: 48)

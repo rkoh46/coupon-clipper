@@ -70,6 +70,17 @@ final class ClipperModel: ObservableObject {
     var room: Int { max(0, target - onCard) }
     var willClip: Int { min(room, pool.count) }
     var clippedValue: Double { clipped.reduce(0) { $0 + $1.coupon.dollars } }
+    /// Which screen the window shows, for its transitions (a new loading message is not a new screen).
+    var screen: String {
+        switch phase {
+        case .loading: return "loading"
+        case .signedOut: return "signedOut"
+        case .ready: return "ready"
+        case .clipping: return "clipping"
+        case .done: return "done"
+        case .failed: return "failed"
+        }
+    }
     var isBusy: Bool {
         if case .loading = phase { return true }
         return phase == .clipping
@@ -247,6 +258,7 @@ extension ClipperModel {
             clipped = available.prefix(3).map { Clipped(coupon: $0) }
         case "done":
             clipped = available.prefix(8).map { Clipped(coupon: $0) }
+            runNote = "2 coupons couldn't be clipped."
             phase = .done
         case "failed": phase = .failed(ClipError.blocked.localizedDescription)
         default: phase = .ready

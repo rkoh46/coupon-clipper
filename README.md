@@ -57,4 +57,10 @@ something.
 ## Credit
 
 This began as a fork of [Shmakov/kroger-cli](https://github.com/Shmakov/kroger-cli) by Nikolay
-Shmakov (MIT). Thanks, Nik. Not affiliated with The Kroger Co.
+Shmakov (MIT). Thanks, Nik.
+
+The glass controls and their spring motion follow the design of
+[bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT). Only the design is followed,
+rebuilt in SwiftUI; none of its code is included.
+
+Not affiliated with The Kroger Co.
